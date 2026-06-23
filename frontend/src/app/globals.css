@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-bg: #0c0d12;
+  --color-surface: #15161e;
+  --color-surface-raised: #1d1f2a;
+  --color-surface-hover: #262936;
+  --color-border: #2a2d3a;
+  --color-accent: #ff4d6d;
+  --color-accent-soft: #ff4d6d26;
+  --color-text-primary: #f4f4f7;
+  --color-text-secondary: #9a9dae;
+  --color-text-tertiary: #62657a;
+  --color-soundcloud: #ff5500;
+  --color-spotify: #1db954;
+  --color-youtube: #ff0033;
+  --color-error: #f5414f;
+  --color-error-soft: #f5414f26;
+  --color-success: #35c98c;
+  --color-success-soft: #35c98c26;
+  --color-warning: #f5a524;
+  --color-warning-soft: #f5a52426;
+  --color-brand-purple: #7c5cff;
+  --color-brand-orange: #ff8a3d;
+  --font-poster: var(--font-anton);
+  --font-mono: var(--font-jetbrains-mono);
+  --font-body: var(--font-inter);
+}
+
+body {
+  background-color: var(--color-bg);
+  color: var(--color-text-primary);
+  font-family: var(--font-body);
+}
+
+/* Tailwind v4 preflight defaults buttons to cursor: default; this app wants
+   web-style pointer affordance on all interactive elements. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}

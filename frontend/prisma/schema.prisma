@@ -1,0 +1,278 @@
+// RESONATE — Prisma 7 schema (Supabase Postgres).
+// Driver adapter is mandatory in Prisma 7; the runtime client is wired through
+// @prisma/adapter-pg in src/lib/db.ts. The `prisma-client` generator emits a
+// TypeScript client into src/generated/prisma (import from "@/generated/prisma/client").
+//
+// String + TS-union convention for enum-like columns (kept as strings to minimise
+// churn; Postgres enums are available but not used yet).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  // Prisma 7: connection URLs live in prisma.config.ts (for Migrate) and the
+  // adapter (for the runtime client, see src/lib/db.ts) — not here.
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Better Auth tables (user / session / account / verification).
+// Hand-written here to match Better Auth's expected shape; re-run
+// `npx @better-auth/cli generate` after changing the auth config and migrate.
+// App fields (handle/color/bio/isDemo) are added to `user` directly and mirrored
+// in auth-server.ts `additionalFields`. The Google `account` row doubles as the
+// YouTube connection — its accessToken/refreshToken/scope power playlist import.
+// ─────────────────────────────────────────────────────────────────────────────
+
+model User {
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // App fields
+  handle String  @unique
+  color  String?
+  bio    String?
+  isDemo Boolean @default(false)
+
+  // Better Auth relations
+  sessions Session[]
+  accounts Account[]
+
+  // App relations
+  playlists          Playlist[]         @relation("PlaylistOwner")
+  crateItems         CrateItem[]
+  following          Follow[]           @relation("Follower")
+  followers          Follow[]           @relation("Following")
+  hostedSessions     LiveSession[]      @relation("SessionHost")
+  listening          SessionListener[]
+  chatMessages       ChatMessage[]
+  reactions          Reaction[]
+  notifications      Notification[]     @relation("NotificationRecipient")
+  actedNotifications Notification[]     @relation("NotificationActor")
+  connectedAccounts  ConnectedAccount[]
+  addedPlaylistTracks PlaylistTrack[]   @relation("PlaylistTrackAddedBy")
+  addedQueueItems    SessionQueueItem[] @relation("QueueAddedBy")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([providerId, accountId])
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+// Backing store for Better Auth's rate limiter (rateLimit.storage: "database").
+model RateLimit {
+  id          String @id @default(cuid())
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// App domain
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Follow {
+  id          String   @id @default(cuid())
+  followerId  String
+  follower    User     @relation("Follower", fields: [followerId], references: [id], onDelete: Cascade)
+  followingId String
+  following   User     @relation("Following", fields: [followingId], references: [id], onDelete: Cascade)
+  status      String   @default("pending") // "pending" | "accepted"
+  createdAt   DateTime @default(now())
+
+  @@unique([followerId, followingId])
+}
+
+model Track {
+  id          String  @id @default(cuid())
+  title       String
+  artist      String?
+  durationSec Int?
+  platform    String  // "youtube" | "soundcloud"
+  platformId  String
+  url         String
+  artworkUrl  String?
+
+  playlistTracks PlaylistTrack[]
+  queueItems     SessionQueueItem[]
+
+  @@unique([platform, platformId])
+}
+
+model Playlist {
+  id             String   @id @default(cuid())
+  ownerId        String
+  owner          User     @relation("PlaylistOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  name           String
+  description    String?
+  coverUrl       String?
+  spineColor     String
+  sourcePlatform String?  // "youtube" | "soundcloud" | null (created in-app)
+  sourceUrl      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tracks       PlaylistTrack[]
+  crateItems   CrateItem[]
+  liveSessions LiveSession[]
+}
+
+model PlaylistTrack {
+  id         String   @id @default(cuid())
+  playlistId String
+  playlist   Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  trackId    String
+  track      Track    @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  position   Int
+  addedById  String?
+  addedBy    User?    @relation("PlaylistTrackAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
+
+  @@unique([playlistId, trackId])
+}
+
+model CrateItem {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  playlistId String
+  playlist   Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  savedAt    DateTime @default(now())
+
+  @@unique([userId, playlistId])
+}
+
+model LiveSession {
+  id        String   @id @default(cuid())
+  hostId    String
+  host      User     @relation("SessionHost", fields: [hostId], references: [id], onDelete: Cascade)
+  playlistId String?
+  playlist  Playlist? @relation(fields: [playlistId], references: [id], onDelete: SetNull)
+  name      String
+  audience  String   @default("friends") // "friends" | "public"
+  queueOpen Boolean  @default(true)
+  status    String   @default("live")    // "live" | "ended"
+  startedAt DateTime @default(now())
+  endedAt   DateTime?
+
+  // Sync state — the host client is the clock; listeners drift-correct off this.
+  currentIndex Int      @default(0)
+  positionMs   Int      @default(0)
+  positionAt   DateTime @default(now())
+  playing      Boolean  @default(false)
+
+  queue     SessionQueueItem[]
+  listeners SessionListener[]
+  messages  ChatMessage[]
+  reactions Reaction[]
+}
+
+model SessionQueueItem {
+  id        String      @id @default(cuid())
+  sessionId String
+  session   LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  trackId   String
+  track     Track       @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  position  Int
+  addedById String?
+  addedBy   User?       @relation("QueueAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
+  playedAt  DateTime?
+}
+
+model SessionListener {
+  id        String      @id @default(cuid())
+  sessionId String
+  session   LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt  DateTime    @default(now())
+  lastSeenAt DateTime   @default(now())
+
+  @@unique([sessionId, userId])
+}
+
+model ChatMessage {
+  id        String      @id @default(cuid())
+  sessionId String
+  session   LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body      String
+  createdAt DateTime    @default(now())
+}
+
+model Reaction {
+  id        String      @id @default(cuid())
+  sessionId String
+  session   LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emoji     String
+  createdAt DateTime    @default(now())
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String   // recipient
+  user      User     @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  actorId   String?
+  actor     User?    @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  kind      String   // "live" | "shares" | "follows" | "system"
+  message   String
+  href      String?
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+}
+
+model ConnectedAccount {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform     String    // "youtube" | "soundcloud" | "spotify"
+  username     String?
+  profileUrl   String?
+  lastSyncedAt DateTime?
+
+  @@unique([userId, platform])
+}

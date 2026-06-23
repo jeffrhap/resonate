@@ -1,0 +1,13 @@
+# Root .gitignore — belt-and-braces with frontend/.gitignore so secrets can't
+# land in history regardless of where the repo is initialized.
+.env
+.env.*
+!.env.example
+
+node_modules/
+.next/
+*.tsbuildinfo
+
+# Local-only tooling state
+.claude/settings.local.json
+.playwright-mcp/
